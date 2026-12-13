@@ -58,10 +58,91 @@ export function maskCnic(cnic: string): string {
   throw new Error("Not built yet");
 }
 
+/** The saved shape used by the families part of the desk. */
+type FamiliesData = { families: Family[] };
+
+/** A refused action with a clear message (R10). */
+function fail(message: string): Fail {
+  return { ok: false, error: message };
+}
+
+/** Trims spaces around a name; a name that is empty or spaces only becomes null (R1). */
+function normalizeName(name: string): string | null {
+  const trimmed = name.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+/** Reads the exact income per person and decides the status; never rounds (R8). */
+function calculateStatus(income: number, members: number): Status {
+  const perPerson = income / members;
+  if (perPerson <= 8000) {
+    return "eligible";
+  }
+  if (perPerson <= 12000) {
+    return "review";
+  }
+  return "not_eligible";
+}
+
+/** Reads families from saved data; returns an empty list when nothing usable was saved. */
+function restoreFamilies(saved: DeskData): Family[] {
+  if (saved === null || typeof saved !== "object" || !("families" in saved)) {
+    return [];
+  }
+  const data = saved as FamiliesData;
+  return Array.isArray(data.families)
+    ? data.families.map((family) => ({ ...family }))
+    : [];
+}
+
 /**
  * Makes a desk. With saved data (from getData), it continues from that data.
  * Each desk keeps its own data: two desks never share families, stock or slips.
  */
 export function createRationDesk(saved?: DeskData): RationDesk {
-  throw new Error("Not built yet");
+  const families = restoreFamilies(saved);
+
+  return {
+    registerFamily(input: FamilyInput): Result<{ status: Status }> {
+      const name = normalizeName(input.name);
+      if (name === null) {
+        return fail("Please enter the head of family's name.");
+      }
+
+      const status = calculateStatus(input.income, input.members);
+      families.push({ ...input, name, status });
+      return { ok: true, status };
+    },
+
+    getFamily(cnic: string): Family | undefined {
+      return families.find((family) => family.cnic === cnic);
+    },
+
+    addStock(_item: string, _quantity: number): Result {
+      throw new Error("Not built yet");
+    },
+
+    getStock(): Record<Item, number> {
+      throw new Error("Not built yet");
+    },
+
+    getLowStockItems(): Item[] {
+      throw new Error("Not built yet");
+    },
+
+    distribute(_cnic: string, _date: string): Result<{ slip: string; package: Record<Item, number> }> {
+      throw new Error("Not built yet");
+    },
+
+    getMonthlyReport(_month: string): MonthlyReport {
+      throw new Error("Not built yet");
+    },
+
+    getData(): DeskData {
+      const data: FamiliesData = {
+        families: families.map((family) => ({ ...family })),
+      };
+      return data;
+    },
+  };
 }
