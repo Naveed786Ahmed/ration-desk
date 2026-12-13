@@ -82,6 +82,12 @@ function isValidPhone(phone: string): boolean {
   return /^03\d{9}$/.test(phone);
 }
 
+/** Matches an area against the allowed list without case; returns its canonical spelling or null (R4). */
+function matchArea(area: string): Area | null {
+  const normalized = area.toLowerCase();
+  return AREAS.find((allowed) => allowed.toLowerCase() === normalized) ?? null;
+}
+
 /** Reads the exact income per person and decides the status; never rounds (R8). */
 function calculateStatus(income: number, members: number): Status {
   const perPerson = income / members;
@@ -127,8 +133,13 @@ export function createRationDesk(saved?: DeskData): RationDesk {
         return fail("Please enter a valid phone number, for example 03001234567.");
       }
 
+      const area = matchArea(input.area);
+      if (area === null) {
+        return fail("Please choose a valid area.");
+      }
+
       const status = calculateStatus(input.income, input.members);
-      families.push({ ...input, name, status });
+      families.push({ ...input, name, area, status });
       return { ok: true, status };
     },
 
