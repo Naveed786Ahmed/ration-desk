@@ -5,14 +5,14 @@
 > A plan says HOW. Do not add new rules here. If a rule is missing, add it to the spec first.
 
 ## 1. Approach
-Keep all Feature 1 rules as pure logic in `lib/ration-desk.ts`, and keep the approved exported names, inputs and outputs unchanged. Write one Vitest test for every acceptance criterion first (R1-a to R10-b), then add small private helpers for normalisation, validation and eligibility and wire them into `registerFamily`, `getFamily`, `maskCnic`, `getData` and `createRationDesk`. Trim the family name only, normalise a valid area to its canonical spelling, and save every valid family with its status (`eligible`, `review` or `not_eligible`). Add a registration screen that shows only masked CNICs and displays the clear error message returned by the rules. Verify everything with `npm test` and `npm run build`.
+Keep all Feature 1 rules as pure logic in `lib/ration-desk.ts`, and keep the approved exported names, inputs and outputs unchanged. Write one Vitest test for every acceptance criterion first (R1-a to R10-b); R9-b starts as an import-free `it.todo` because its component does not exist yet. Then add small private helpers for normalisation, validation and eligibility and wire them into `registerFamily`, `getFamily`, `maskCnic`, `getData` and `createRationDesk`. Trim the family name only, normalise a valid area to its canonical spelling, and save every valid family with its status (`eligible`, `review` or `not_eligible`). R9-b is the exception: Task 13a creates a behaviourless real `FamilySummary` export, replaces the todo with the render test and observes the behavioural failure; Task 13b implements the masking. Add a registration screen that shows only masked CNICs and displays the clear error message returned by the rules. Verify everything with `npm test` and `npm run build`.
 
 ## 2. Files
 | File | New or changed | What it does |
 |---|---|---|
 | lib/ration-desk.ts | changed | Implements Feature 1: registerFamily, getFamily, maskCnic, getData, createRationDesk and private validation/eligibility helpers |
 | tests/01-families.test.ts | new | One test for each rule-level acceptance criterion R1-a to R10-b (35 tests; R9-b lives in the UI test file) |
-| tests/01-families-ui.test.ts | new | Focused `react-dom/server` render test for the family summary; checks R9-b: only the masked CNIC appears, never the full CNIC |
+| tests/01-families-ui.test.ts | new | Step 5: import-free `it.todo` placeholder for R9-b. Task 13a: focused `react-dom/server` render test against the real family summary; checks only the masked CNIC appears, never the full CNIC |
 | app/family-summary.tsx | new | Presentational component that shows one family with a masked CNIC |
 | app/page.tsx | changed | Registration form, status/error feedback and the family view |
 
@@ -97,10 +97,10 @@ A registration form with name, CNIC, phone, area, members and monthly income, pl
 | R10-a invalid phone returns a clear message | R10-a | tests/01-families.test.ts |
 | R10-b invalid attempt saves nothing | R10-b | tests/01-families.test.ts |
 
-The 36 acceptance criteria above have exactly one matching test each. Every refusal test also asserts that no new family is saved, and R7-b asserts that the existing record is unchanged. The R8 tests read the family back and confirm it was saved with the expected `eligible`, `review` or `not_eligible` status.
+Step 5 covers all 36 acceptance criteria: 35 executable tests plus one import-free `it.todo` for R9-b. Task 13a replaces the todo with the real `react-dom/server` render test, and Task 13b makes it pass. Every refusal test also asserts that no new family is saved, and R7-b asserts that the existing record is unchanged. The R8 tests read the family back and confirm it was saved with the expected `eligible`, `review` or `not_eligible` status.
 
 ## 7. Risks
-- R9-b is verified with a focused `react-dom/server` render test of `app/family-summary.tsx`. No new testing package or browser test setup is added; the full page flow is checked by hand.
+- R9-b is the one deferred test. Step 5 records it as an import-free `it.todo`; Task 13a creates the minimal real `FamilySummary` export, replaces the todo with the focused `react-dom/server` render test, and confirms it fails because masking is missing. Task 13b implements the masking. No new testing package or browser test setup is added; the full page flow is checked by hand. A static import before the module exists would break Vitest collection and the TypeScript build, which is why the todo has no component import.
 - R10 message quality is not machine-testable. Tests check that the result is refused and that `error` is a non-empty string; the exact wording stays an implementation choice.
 - Only the family name is trimmed. CNIC and phone are not trimmed, so extra spaces in those fields must fail validation.
 - All valid registrations are saved, including `review` and `not_eligible`; only invalid input saves nothing.
