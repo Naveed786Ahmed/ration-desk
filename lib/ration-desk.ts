@@ -128,6 +128,11 @@ function restoreFamilies(saved: DeskData): Family[] {
 export function createRationDesk(saved?: DeskData): RationDesk {
   const families = restoreFamilies(saved);
 
+  /** Checks whether a CNIC is already registered (R7). */
+  function hasCnic(cnic: string): boolean {
+    return families.some((family) => family.cnic === cnic);
+  }
+
   return {
     registerFamily(input: FamilyInput): Result<{ status: Status }> {
       const name = normalizeName(input.name);
@@ -154,6 +159,10 @@ export function createRationDesk(saved?: DeskData): RationDesk {
 
       if (!isValidIncome(input.income)) {
         return fail("Please enter monthly income as a whole number of rupees, zero or more.");
+      }
+
+      if (hasCnic(input.cnic)) {
+        return fail("This CNIC is already registered.");
       }
 
       const status = calculateStatus(input.income, input.members);
