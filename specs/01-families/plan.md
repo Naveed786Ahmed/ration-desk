@@ -1,33 +1,109 @@
-# Plan: (feature name)
+# Plan: Register families
 
-- Spec: specs/(folder)/spec.md
+- Spec: specs/01-families/spec.md
 
 > A plan says HOW. Do not add new rules here. If a rule is missing, add it to the spec first.
 
 ## 1. Approach
-<!-- How will we build it? 3 to 5 lines. -->
+Keep all Feature 1 rules as pure logic in `lib/ration-desk.ts`, and keep the approved exported names, inputs and outputs unchanged. Write one Vitest test for every acceptance criterion first (R1-a to R10-b), then add small private helpers for normalisation, validation and eligibility and wire them into `registerFamily`, `getFamily`, `maskCnic`, `getData` and `createRationDesk`. Trim the family name only, normalise a valid area to its canonical spelling, and save every valid family with its status (`eligible`, `review` or `not_eligible`). Add a registration screen that shows only masked CNICs and displays the clear error message returned by the rules. Verify everything with `npm test` and `npm run build`.
 
 ## 2. Files
 | File | New or changed | What it does |
 |---|---|---|
-| | | |
+| lib/ration-desk.ts | changed | Implements Feature 1: registerFamily, getFamily, maskCnic, getData, createRationDesk and private validation/eligibility helpers |
+| tests/01-families.test.ts | new | One test for each rule-level acceptance criterion R1-a to R10-b (35 tests; R9-b lives in the UI test file) |
+| tests/01-families-ui.test.ts | new | Focused `react-dom/server` render test for the family summary; checks R9-b: only the masked CNIC appears, never the full CNIC |
+| app/family-summary.tsx | new | Presentational component that shows one family with a masked CNIC |
+| app/page.tsx | changed | Registration form, status/error feedback and the family view |
 
 ## 3. Data
-<!-- What do we store? Show its shape with one example. -->
+The desk keeps families in the shape below. `getData()` returns it, and `createRationDesk(saved)` continues from saved data as described by the contract.
+
+```ts
+{
+  families: [
+    {
+      name: "Amina Bibi",          // trimmed before saving (R1)
+      cnic: "42101-1234567-1",     // original kept internally; never displayed (R7, R9)
+      phone: "03001234567",
+      area: "Korangi",             // matched case-insensitively, then saved in canonical spelling (R4)
+      members: 3,
+      income: 24001,               // whole rupees; zero allowed (R6)
+      status: "review"             // exact income per person, no rounding (R8)
+    }
+  ]
+}
+```
 
 ## 4. Functions
 | Function | Input | Output | Rules |
 |---|---|---|---|
-| | | | |
+| registerFamily(input) | FamilyInput | Result<{ status: Status }>: ok true and the family is saved for all three statuses, or ok false with a clear error | R1-R8, R10 |
+| getFamily(cnic) | CNIC string | Family or undefined; keeps the original CNIC internally | R7, R9 |
+| maskCnic(cnic) | CNIC string | Masked CNIC such as `42101-*******-1` | R9 |
+| getData() | none | DeskData containing the families | R7, R9 |
+| createRationDesk(saved?) | saved DeskData or nothing | RationDesk; with saved data from `getData()`, it continues from that data | R7 |
+| normalizeName(name) (private) | string | Trimmed name, or null when empty/spaces only | R1 |
+| isValidCnic(cnic) (private) | string | boolean | R2 |
+| isValidPhone(phone) (private) | string | boolean | R3 |
+| matchArea(area) (private) | string | Canonical Area from the allowed list, or undefined (case-insensitive match) | R4 |
+| isValidMembers(members) (private) | number | boolean (whole number 1-20) | R5 |
+| isValidIncome(income) (private) | number | boolean (whole, zero allowed, negative refused) | R6 |
+| hasCnic(cnic) (private) | CNIC string | boolean | R7 |
+| calculateStatus(income, members) (private) | numbers | eligible, review or not_eligible using exact division | R8 |
+| fail(message) (private) | string | { ok: false, error } | R10 |
+| FamilySummary(family) | Family | Rendered family details with masked CNIC | R9 |
 
 ## 5. Screens
-<!-- What does the user see and click? -->
+A registration form with name, CNIC, phone, area, members and monthly income, plus a Register button. After registration the volunteer sees the status (eligible, review or not eligible); all three statuses are saved. The family appears with a masked CNIC. Invalid input shows the clear message returned by the rules and no family appears in the list. No screen shows the full CNIC.
 
 ## 6. Test plan
 | Test name | Checks criterion | Test file |
 |---|---|---|
-| | | |
+| R1-a valid name succeeds | R1-a | tests/01-families.test.ts |
+| R1-b whitespace-only name refused | R1-b | tests/01-families.test.ts |
+| R1-c name spaces are trimmed | R1-c | tests/01-families.test.ts |
+| R2-a valid CNIC accepted | R2-a | tests/01-families.test.ts |
+| R2-b CNIC missing dashes refused | R2-b | tests/01-families.test.ts |
+| R2-c CNIC with a letter refused | R2-c | tests/01-families.test.ts |
+| R3-a valid phone accepted | R3-a | tests/01-families.test.ts |
+| R3-b 10-digit phone refused | R3-b | tests/01-families.test.ts |
+| R3-c phone not starting 03 refused | R3-c | tests/01-families.test.ts |
+| R3-d phone with letters refused | R3-d | tests/01-families.test.ts |
+| R4-a exact area accepted | R4-a | tests/01-families.test.ts |
+| R4-b lowercase area accepted and saved canonically | R4-b | tests/01-families.test.ts |
+| R4-c unknown area refused | R4-c | tests/01-families.test.ts |
+| R5-a one member accepted | R5-a | tests/01-families.test.ts |
+| R5-b twenty members accepted | R5-b | tests/01-families.test.ts |
+| R5-c zero members refused | R5-c | tests/01-families.test.ts |
+| R5-d twenty-one members refused | R5-d | tests/01-families.test.ts |
+| R5-e decimal members refused | R5-e | tests/01-families.test.ts |
+| R6-a zero income accepted | R6-a | tests/01-families.test.ts |
+| R6-b negative income refused | R6-b | tests/01-families.test.ts |
+| R6-c 25000 income accepted | R6-c | tests/01-families.test.ts |
+| R6-d decimal income refused | R6-d | tests/01-families.test.ts |
+| R7-a duplicate CNIC refused | R7-a | tests/01-families.test.ts |
+| R7-b duplicate leaves original unchanged | R7-b | tests/01-families.test.ts |
+| R8-a 8000 per person saved as eligible | R8-a | tests/01-families.test.ts |
+| R8-b 8000.33 per person saved as review | R8-b | tests/01-families.test.ts |
+| R8-c 24000 / 3 = 8000 saved as eligible | R8-c | tests/01-families.test.ts |
+| R8-d 12000 per person saved as review | R8-d | tests/01-families.test.ts |
+| R8-e 12000.33 per person saved as not_eligible | R8-e | tests/01-families.test.ts |
+| R8-f zero income saved as eligible | R8-f | tests/01-families.test.ts |
+| R8-g 7999.67 per person saved as eligible | R8-g | tests/01-families.test.ts |
+| R8-h 11999.67 per person saved as review | R8-h | tests/01-families.test.ts |
+| R9-a mask hides the middle digits | R9-a | tests/01-families.test.ts |
+| R9-b family view shows masked CNIC only | R9-b | tests/01-families-ui.test.ts |
+| R10-a invalid phone returns a clear message | R10-a | tests/01-families.test.ts |
+| R10-b invalid attempt saves nothing | R10-b | tests/01-families.test.ts |
+
+The 36 acceptance criteria above have exactly one matching test each. Every refusal test also asserts that no new family is saved, and R7-b asserts that the existing record is unchanged. The R8 tests read the family back and confirm it was saved with the expected `eligible`, `review` or `not_eligible` status.
 
 ## 7. Risks
-<!-- What could go wrong, and how will we notice? -->
--
+- R9-b is verified with a focused `react-dom/server` render test of `app/family-summary.tsx`. No new testing package or browser test setup is added; the full page flow is checked by hand.
+- R10 message quality is not machine-testable. Tests check that the result is refused and that `error` is a non-empty string; the exact wording stays an implementation choice.
+- Only the family name is trimmed. CNIC and phone are not trimmed, so extra spaces in those fields must fail validation.
+- All valid registrations are saved, including `review` and `not_eligible`; only invalid input saves nothing.
+- `createRationDesk(saved)` continues from saved data as stated in the contract, so duplicate CNIC checks apply to restored families. No UI reload behaviour is assumed.
+- Boundary maths must use direct division (`income / members`) and never round. R8-b, R8-e, R8-g and R8-h catch accidental rounding.
+- Full CNICs must never appear in the page, messages or the family list. Only `maskCnic` output may be rendered.
