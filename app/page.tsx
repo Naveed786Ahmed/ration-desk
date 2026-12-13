@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { FamilySummary } from "@/app/family-summary";
 import { AREAS, createRationDesk } from "@/lib/ration-desk";
-import type { Status } from "@/lib/ration-desk";
+import type { Family, Status } from "@/lib/ration-desk";
 
 const STATUS_MESSAGES: Record<Status, string> = {
   eligible: "Family registered. Status: eligible for ration.",
@@ -20,8 +21,18 @@ function toNumber(value: string): number {
   return value.trim() === "" ? Number.NaN : Number(value);
 }
 
+/** Reads the families from data returned by the desk; the desk keeps the rules. */
+function readFamilies(data: unknown): Family[] {
+  if (data === null || typeof data !== "object") {
+    return [];
+  }
+  const saved = data as { families?: Family[] };
+  return Array.isArray(saved.families) ? saved.families : [];
+}
+
 export default function Home() {
   const [desk] = useState(() => createRationDesk());
+  const [families, setFamilies] = useState<Family[]>([]);
   const [name, setName] = useState("");
   const [cnic, setCnic] = useState("");
   const [phone, setPhone] = useState("");
@@ -47,6 +58,10 @@ export default function Home() {
         ? { kind: "success", status: result.status }
         : { kind: "error", message: result.error },
     );
+
+    if (result.ok) {
+      setFamilies(readFamilies(desk.getData()));
+    }
   }
 
   return (
@@ -149,6 +164,21 @@ export default function Home() {
             : feedback.message}
         </p>
       )}
+
+      <section>
+        <h2>Registered families</h2>
+        {families.length === 0 ? (
+          <p>No families registered yet.</p>
+        ) : (
+          <ul>
+            {families.map((family) => (
+              <li key={family.cnic}>
+                <FamilySummary family={family} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </main>
   );
 }
