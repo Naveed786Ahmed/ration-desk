@@ -88,6 +88,11 @@ function matchArea(area: string): Area | null {
   return AREAS.find((allowed) => allowed.toLowerCase() === normalized) ?? null;
 }
 
+/** Checks family members: a whole number from 1 to 20 inclusive (R5). */
+function isValidMembers(members: number): boolean {
+  return Number.isInteger(members) && members >= 1 && members <= 20;
+}
+
 /** Reads the exact income per person and decides the status; never rounds (R8). */
 function calculateStatus(income: number, members: number): Status {
   const perPerson = income / members;
@@ -136,6 +141,10 @@ export function createRationDesk(saved?: DeskData): RationDesk {
       const area = matchArea(input.area);
       if (area === null) {
         return fail("Please choose a valid area.");
+      }
+
+      if (!isValidMembers(input.members)) {
+        return fail("Please enter family members as a whole number from 1 to 20.");
       }
 
       const status = calculateStatus(input.income, input.members);

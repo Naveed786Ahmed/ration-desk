@@ -13,7 +13,7 @@
 - [x] 7 (R2, R10): Add `isValidCnic` and refuse a CNIC that is not in `42101-1234567-1` format | Files: lib/ration-desk.ts | Done when: the R2 tests pass
 - [x] 8 (R3, R10): Add `isValidPhone` and refuse a phone that is not exactly 11 digits starting with `03` | Files: lib/ration-desk.ts | Done when: the R3 tests pass
 - [x] 9 (R4, R10): Add `matchArea` to accept the five allowed areas case-insensitively, save the canonical spelling from `AREAS`, and refuse anything else | Files: lib/ration-desk.ts | Done when: the R4 tests pass, including R4-b saving `Korangi` when the input is `korangi`
-- [ ] 10 (R5, R10): Add `isValidMembers` and refuse members that are not a whole number from 1 to 20 | Files: lib/ration-desk.ts | Done when: the R5 tests pass
+- [x] 10 (R5, R10): Add `isValidMembers` and refuse members that are not a whole number from 1 to 20 | Files: lib/ration-desk.ts | Done when: the R5 tests pass
 - [ ] 11 (R6, R10): Add `isValidIncome` and refuse negative or decimal income while allowing zero | Files: lib/ration-desk.ts | Done when: the R6 tests pass and R10-b passes
 - [ ] 12 (R7): Add `hasCnic` and refuse a duplicate CNIC without changing the original record | Files: lib/ration-desk.ts | Done when: the R7 tests pass
 - [ ] 13a (R9): Create the minimal real `FamilySummary` export in `app/family-summary.tsx` without masking behaviour, then replace the R9-b `it.todo` with the actual `react-dom/server` render test and run it | Files: app/family-summary.tsx, tests/01-families-ui.test.ts | Done when: R9-b runs against the real component and fails because the masked CNIC is missing, not because of a module-resolution error
