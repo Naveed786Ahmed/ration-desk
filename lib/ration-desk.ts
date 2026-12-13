@@ -72,6 +72,11 @@ function normalizeName(name: string): string | null {
   return trimmed.length === 0 ? null : trimmed;
 }
 
+/** Checks the CNIC shape: 5 digits, dash, 7 digits, dash, 1 digit (R2). */
+function isValidCnic(cnic: string): boolean {
+  return /^\d{5}-\d{7}-\d$/.test(cnic);
+}
+
 /** Reads the exact income per person and decides the status; never rounds (R8). */
 function calculateStatus(income: number, members: number): Status {
   const perPerson = income / members;
@@ -107,6 +112,10 @@ export function createRationDesk(saved?: DeskData): RationDesk {
       const name = normalizeName(input.name);
       if (name === null) {
         return fail("Please enter the head of family's name.");
+      }
+
+      if (!isValidCnic(input.cnic)) {
+        return fail("Please enter a valid CNIC, for example 42101-1234567-1.");
       }
 
       const status = calculateStatus(input.income, input.members);
