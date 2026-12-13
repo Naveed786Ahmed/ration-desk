@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { FamilySummary } from "@/app/family-summary";
 import { AREAS, createRationDesk } from "@/lib/ration-desk";
 import type { Family, Status } from "@/lib/ration-desk";
+
+/** Stable key for this browser's saved Ration Desk data (R11). */
+const STORAGE_KEY = "ration-desk-data";
 
 const STATUS_MESSAGES: Record<Status, string> = {
   eligible: "Family registered. Status: eligible for ration.",
@@ -31,7 +34,7 @@ function readFamilies(data: unknown): Family[] {
 }
 
 export default function Home() {
-  const [desk] = useState(() => createRationDesk());
+  const [desk, setDesk] = useState(() => createRationDesk());
   const [families, setFamilies] = useState<Family[]>([]);
   const [name, setName] = useState("");
   const [cnic, setCnic] = useState("");
@@ -40,6 +43,22 @@ export default function Home() {
   const [members, setMembers] = useState("");
   const [income, setIncome] = useState("");
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+
+  // Restore this browser's families once the page is running in the browser (R11).
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw === null) {
+        return;
+      }
+      const saved: unknown = JSON.parse(raw);
+      const restored = createRationDesk(saved);
+      setDesk(restored);
+      setFamilies(readFamilies(restored.getData()));
+    } catch {
+      // Missing, corrupt or unavailable storage: stay with the empty desk.
+    }
+  }, []);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,7 +79,13 @@ export default function Home() {
     );
 
     if (result.ok) {
-      setFamilies(readFamilies(desk.getData()));
+      const data = desk.getData();
+      setFamilies(readFamilies(data));
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      } catch {
+        // Storage unavailable: keep working in memory for this session.
+      }
     }
   }
 

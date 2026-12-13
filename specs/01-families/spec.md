@@ -28,6 +28,7 @@ The welfare desk needs a reliable way to register families who ask for monthly r
   Every valid registration is saved with its resulting status (`eligible`, `review` or `not_eligible`). Invalid input is not saved.
 - R9: The full CNIC is never displayed anywhere on screen. When a CNIC is shown, it must be masked like `42101-*******-1`.
 - R10: If any input is invalid, save nothing and show a clear, understandable, user-friendly message. Exact message wording can be decided during implementation.
+- R11: Registered families must survive a browser refresh in the same browser. After every successful registration the page saves the desk data in browser localStorage, and it restores that data when the page is opened again. Storage is per browser; families are not shared between browsers, devices or volunteer accounts.
 
 ## 4. Acceptance criteria
 
@@ -87,6 +88,9 @@ The welfare desk needs a reliable way to register families who ask for monthly r
 - R10-a: Given an invalid phone number, when registering, then the result is refused with a clear, understandable, user-friendly message and no family is saved.
 - R10-b: Given an invalid registration attempt (for example negative income), when stored families are checked afterward, then no new family was saved.
 
+### R11 — Families survive a browser refresh
+- R11-a: Given one or more families have been registered, when the volunteer refreshes the browser, then those families are still listed with their saved statuses and masked CNICs.
+
 ## 5. Edge cases
 - Name is only spaces: refused (treated as missing after trimming).
 - Name has leading/trailing spaces: spaces are trimmed before saving.
@@ -99,6 +103,9 @@ The welfare desk needs a reliable way to register families who ask for monthly r
 - Invalid member count is refused before eligibility is assigned; no invalid family record is saved.
 - Duplicate CNIC attempt: refused; original record is not overwritten or changed.
 - Full CNIC must never appear in any screen view (including lists, lookup results, and messages); masked CNIC is used for display.
+- Missing or unreadable saved data: the page starts with no families instead of failing.
+- After a refresh, restored families take part in duplicate-CNIC checks like newly registered families.
+- Browser localStorage stores the original CNIC values in plain text. It is not suitable for shared or untrusted browser accounts, and it offers no protection beyond the browser profile.
 
 ## 6. Not included
 - Editing or deleting registered families.
@@ -123,3 +130,4 @@ The welfare desk needs a reliable way to register families who ask for monthly r
 ## 8. Change log
 - v1 (2026-12-12): first draft for Feature 1 (Families, R1–R10) with client clarifications.
 - v2 (2026-12-13): clarify canonical area storage (`korangi` saved as `Korangi`), saving of all valid statuses, and that refusals save no family.
+- v3 (2026-12-13): add R11 browser-refresh persistence through localStorage, including the plain-text CNIC storage limitation.

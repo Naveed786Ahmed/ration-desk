@@ -5,7 +5,7 @@
 > A plan says HOW. Do not add new rules here. If a rule is missing, add it to the spec first.
 
 ## 1. Approach
-Keep all Feature 1 rules as pure logic in `lib/ration-desk.ts`, and keep the approved exported names, inputs and outputs unchanged. Write one Vitest test for every acceptance criterion first (R1-a to R10-b); R9-b starts as an import-free `it.todo` because its component does not exist yet. Then add small private helpers for normalisation, validation and eligibility and wire them into `registerFamily`, `getFamily`, `maskCnic`, `getData` and `createRationDesk`. Trim the family name only, normalise a valid area to its canonical spelling, and save every valid family with its status (`eligible`, `review` or `not_eligible`). R9-b is the exception: Task 13a creates a behaviourless real `FamilySummary` export, replaces the todo with the render test and observes the behavioural failure; Task 13b implements the masking. Add a registration screen that shows only masked CNICs and displays the clear error message returned by the rules. Verify everything with `npm test` and `npm run build`.
+Keep all Feature 1 rules as pure logic in `lib/ration-desk.ts`, and keep the approved exported names, inputs and outputs unchanged. Write one Vitest test for every rule-level acceptance criterion first (R1-a to R10-b; R11-a is a manual browser check); R9-b starts as an import-free `it.todo` because its component does not exist yet. Then add small private helpers for normalisation, validation and eligibility and wire them into `registerFamily`, `getFamily`, `maskCnic`, `getData` and `createRationDesk`. Trim the family name only, normalise a valid area to its canonical spelling, and save every valid family with its status (`eligible`, `review` or `not_eligible`). R9-b is the exception: Task 13a creates a behaviourless real `FamilySummary` export, replaces the todo with the render test and observes the behavioural failure; Task 13b implements the masking. Add a registration screen that shows only masked CNICs and displays the clear error message returned by the rules. R11 adds page-level persistence after manual testing: `app/page.tsx` saves `getData()` to browser localStorage after each successful registration and starts the desk with `createRationDesk(saved)` on load. Storage code stays in the page, never in `lib/`, and the rules and function contracts do not change. Verify everything with `npm test` and `npm run build`.
 
 ## 2. Files
 | File | New or changed | What it does |
@@ -14,10 +14,10 @@ Keep all Feature 1 rules as pure logic in `lib/ration-desk.ts`, and keep the app
 | tests/01-families.test.ts | new | One test for each rule-level acceptance criterion R1-a to R10-b (35 tests; R9-b lives in the UI test file) |
 | tests/01-families-ui.test.ts | new | Step 5: import-free `it.todo` placeholder for R9-b. Task 13a: focused `react-dom/server` render test against the real family summary; checks only the masked CNIC appears, never the full CNIC |
 | app/family-summary.tsx | new | Presentational component that shows one family with a masked CNIC |
-| app/page.tsx | changed | Registration form, status/error feedback and the family view |
+| app/page.tsx | changed | Registration form, status/error feedback, the family view, and page-level localStorage save/restore using `getData()` and `createRationDesk(saved)` |
 
 ## 3. Data
-The desk keeps families in the shape below. `getData()` returns it, and `createRationDesk(saved)` continues from saved data as described by the contract.
+The desk keeps families in the shape below. `getData()` returns it, and `createRationDesk(saved)` continues from saved data as described by the contract. The page stores exactly this shape in browser localStorage after each successful registration and passes the parsed value to `createRationDesk(saved)` on load. `lib/ration-desk.ts` never touches storage.
 
 ```ts
 {
@@ -54,8 +54,10 @@ The desk keeps families in the shape below. `getData()` returns it, and `createR
 | fail(message) (private) | string | { ok: false, error } | R10 |
 | FamilySummary(family) | Family | Rendered family details with masked CNIC | R9 |
 
+Persistence adds no exported function. `app/page.tsx` owns the localStorage calls; `getData()` and `createRationDesk(saved)` remain the only way the page reads and restores desk data.
+
 ## 5. Screens
-A registration form with name, CNIC, phone, area, members and monthly income, plus a Register button. After registration the volunteer sees the status (eligible, review or not eligible); all three statuses are saved. The family appears with a masked CNIC. Invalid input shows the clear message returned by the rules and no family appears in the list. No screen shows the full CNIC.
+A registration form with name, CNIC, phone, area, members and monthly income, plus a Register button. After registration the volunteer sees the status (eligible, review or not eligible); all three statuses are saved. The family appears with a masked CNIC. Invalid input shows the clear message returned by the rules and no family appears in the list. No screen shows the full CNIC. When the page opens, it restores families saved in this browser with `createRationDesk(saved)`; after each successful registration it saves `getData()` to localStorage so a refresh does not lose them.
 
 ## 6. Test plan
 | Test name | Checks criterion | Test file |
@@ -96,14 +98,16 @@ A registration form with name, CNIC, phone, area, members and monthly income, pl
 | R9-b family view shows masked CNIC only | R9-b | tests/01-families-ui.test.ts |
 | R10-a invalid phone returns a clear message | R10-a | tests/01-families.test.ts |
 | R10-b invalid attempt saves nothing | R10-b | tests/01-families.test.ts |
+| R11-a registered families survive a refresh | R11-a | manual browser check in app/page.tsx (Task 17) |
 
-Step 5 covers all 36 acceptance criteria: 35 executable tests plus one import-free `it.todo` for R9-b. Task 13a replaces the todo with the real `react-dom/server` render test, and Task 13b makes it pass. Every refusal test also asserts that no new family is saved, and R7-b asserts that the existing record is unchanged. The R8 tests read the family back and confirm it was saved with the expected `eligible`, `review` or `not_eligible` status.
+Step 5 covered the original 36 acceptance criteria: 35 executable tests plus one import-free `it.todo` for R9-b. R11-a was added after manual testing; it is checked by hand in Task 17 because the existing Vitest setup has no browser DOM. Task 13a replaces the todo with the real `react-dom/server` render test, and Task 13b makes it pass. Every refusal test also asserts that no new family is saved, and R7-b asserts that the existing record is unchanged. The R8 tests read the family back and confirm it was saved with the expected `eligible`, `review` or `not_eligible` status.
 
 ## 7. Risks
 - R9-b is the one deferred test. Step 5 records it as an import-free `it.todo`; Task 13a creates the minimal real `FamilySummary` export, replaces the todo with the focused `react-dom/server` render test, and confirms it fails because masking is missing. Task 13b implements the masking. No new testing package or browser test setup is added; the full page flow is checked by hand. A static import before the module exists would break Vitest collection and the TypeScript build, which is why the todo has no component import.
 - R10 message quality is not machine-testable. Tests check that the result is refused and that `error` is a non-empty string; the exact wording stays an implementation choice.
 - Only the family name is trimmed. CNIC and phone are not trimmed, so extra spaces in those fields must fail validation.
 - All valid registrations are saved, including `review` and `not_eligible`; only invalid input saves nothing.
-- `createRationDesk(saved)` continues from saved data as stated in the contract, so duplicate CNIC checks apply to restored families. No UI reload behaviour is assumed.
+- `createRationDesk(saved)` continues from saved data as stated in the contract, so duplicate CNIC checks apply to restored families. R11 uses this on page load for browser-refresh persistence.
 - Boundary maths must use direct division (`income / members`) and never round. R8-b, R8-e, R8-g and R8-h catch accidental rounding.
 - Full CNICs must never appear in the page, messages or the family list. Only `maskCnic` output may be rendered.
+- R11 persistence is page-level only. `app/page.tsx` saves `getData()` to browser localStorage after a successful registration and restores it with `createRationDesk(saved)` on load. localStorage contains the original CNIC values in plain text, so it is not suitable for shared or untrusted browser accounts. Storage is per browser and device with no cross-device sharing. Missing, corrupt or unavailable storage must leave the page usable with an empty or in-memory list.
