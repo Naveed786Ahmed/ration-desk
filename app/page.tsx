@@ -1,8 +1,154 @@
+"use client";
+
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { AREAS, createRationDesk } from "@/lib/ration-desk";
+import type { Status } from "@/lib/ration-desk";
+
+const STATUS_MESSAGES: Record<Status, string> = {
+  eligible: "Family registered. Status: eligible for ration.",
+  review: "Family registered. Status: needs supervisor review, no ration yet.",
+  not_eligible: "Family registered. Status: not eligible.",
+};
+
+type Feedback =
+  | { kind: "success"; status: Status }
+  | { kind: "error"; message: string };
+
+/** Reads a form field as a number; an empty field is passed on as invalid. */
+function toNumber(value: string): number {
+  return value.trim() === "" ? Number.NaN : Number(value);
+}
+
 export default function Home() {
+  const [desk] = useState(() => createRationDesk());
+  const [name, setName] = useState("");
+  const [cnic, setCnic] = useState("");
+  const [phone, setPhone] = useState("");
+  const [area, setArea] = useState("");
+  const [members, setMembers] = useState("");
+  const [income, setIncome] = useState("");
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const result = desk.registerFamily({
+      name,
+      cnic,
+      phone,
+      area,
+      members: toNumber(members),
+      income: toNumber(income),
+    });
+
+    setFeedback(
+      result.ok
+        ? { kind: "success", status: result.status }
+        : { kind: "error", message: result.error },
+    );
+  }
+
   return (
     <main>
       <h1>Ration Desk</h1>
-      <p>Not built yet. First write AGENTS.md, then the spec for your first feature.</p>
+      <p>Register a family asking for monthly ration.</p>
+
+      <form onSubmit={handleSubmit} noValidate>
+        <p>
+          <label htmlFor="name">Head of family name</label>
+          <br />
+          <input
+            id="name"
+            type="text"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            autoComplete="name"
+          />
+        </p>
+
+        <p>
+          <label htmlFor="cnic">CNIC</label>
+          <br />
+          <input
+            id="cnic"
+            type="text"
+            value={cnic}
+            onChange={(event) => setCnic(event.target.value)}
+            placeholder="42101-1234567-1"
+            autoComplete="off"
+          />
+        </p>
+
+        <p>
+          <label htmlFor="phone">Phone</label>
+          <br />
+          <input
+            id="phone"
+            type="tel"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            placeholder="03001234567"
+            autoComplete="tel"
+          />
+        </p>
+
+        <p>
+          <label htmlFor="area">Area</label>
+          <br />
+          <select
+            id="area"
+            value={area}
+            onChange={(event) => setArea(event.target.value)}
+          >
+            <option value="">Select an area</option>
+            {AREAS.map((allowed) => (
+              <option key={allowed} value={allowed}>
+                {allowed}
+              </option>
+            ))}
+          </select>
+        </p>
+
+        <p>
+          <label htmlFor="members">Family members</label>
+          <br />
+          <input
+            id="members"
+            type="number"
+            min="1"
+            max="20"
+            step="1"
+            value={members}
+            onChange={(event) => setMembers(event.target.value)}
+            placeholder="1 to 20"
+          />
+        </p>
+
+        <p>
+          <label htmlFor="income">Monthly income (whole rupees)</label>
+          <br />
+          <input
+            id="income"
+            type="number"
+            min="0"
+            step="1"
+            value={income}
+            onChange={(event) => setIncome(event.target.value)}
+            placeholder="0 or more"
+          />
+        </p>
+
+        <button type="submit">Register</button>
+      </form>
+
+      {feedback !== null && (
+        <p role="status" aria-live="polite">
+          {feedback.kind === "success"
+            ? STATUS_MESSAGES[feedback.status]
+            : feedback.message}
+        </p>
+      )}
     </main>
   );
 }
