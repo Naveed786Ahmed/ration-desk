@@ -77,6 +77,11 @@ function isValidCnic(cnic: string): boolean {
   return /^\d{5}-\d{7}-\d$/.test(cnic);
 }
 
+/** Checks the phone shape: exactly 11 digits starting with 03 (R3). */
+function isValidPhone(phone: string): boolean {
+  return /^03\d{9}$/.test(phone);
+}
+
 /** Reads the exact income per person and decides the status; never rounds (R8). */
 function calculateStatus(income: number, members: number): Status {
   const perPerson = income / members;
@@ -116,6 +121,10 @@ export function createRationDesk(saved?: DeskData): RationDesk {
 
       if (!isValidCnic(input.cnic)) {
         return fail("Please enter a valid CNIC, for example 42101-1234567-1.");
+      }
+
+      if (!isValidPhone(input.phone)) {
+        return fail("Please enter a valid phone number, for example 03001234567.");
       }
 
       const status = calculateStatus(input.income, input.members);
