@@ -93,6 +93,11 @@ function isValidMembers(members: number): boolean {
   return Number.isInteger(members) && members >= 1 && members <= 20;
 }
 
+/** Checks income: a whole number of rupees, zero allowed, negative and decimal refused (R6). */
+function isValidIncome(income: number): boolean {
+  return Number.isInteger(income) && income >= 0;
+}
+
 /** Reads the exact income per person and decides the status; never rounds (R8). */
 function calculateStatus(income: number, members: number): Status {
   const perPerson = income / members;
@@ -145,6 +150,10 @@ export function createRationDesk(saved?: DeskData): RationDesk {
 
       if (!isValidMembers(input.members)) {
         return fail("Please enter family members as a whole number from 1 to 20.");
+      }
+
+      if (!isValidIncome(input.income)) {
+        return fail("Please enter monthly income as a whole number of rupees, zero or more.");
       }
 
       const status = calculateStatus(input.income, input.members);
