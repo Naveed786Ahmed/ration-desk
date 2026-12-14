@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { FamilySummary } from "@/app/family-summary";
-import { AREAS, createRationDesk } from "@/lib/ration-desk";
-import type { Family, Status } from "@/lib/ration-desk";
+import { StockSummary } from "@/app/stock-summary";
+import { AREAS, createRationDesk, ITEMS } from "@/lib/ration-desk";
+import type { DeskData, Family, Item, Status } from "@/lib/ration-desk";
 
 /** Stable key for this browser's saved Ration Desk data (R11). */
 const STORAGE_KEY = "ration-desk-data";
@@ -15,9 +16,21 @@ const STATUS_MESSAGES: Record<Status, string> = {
   not_eligible: "Family registered. Status: not eligible.",
 };
 
-type Feedback =
-  | { kind: "success"; status: Status }
-  | { kind: "error"; message: string };
+type FeedbackArea = "family" | "stock";
+
+type Feedback = {
+  kind: "success" | "error";
+  message: string;
+  area: FeedbackArea;
+};
+
+type NavKey = "dashboard" | "families" | "stock";
+
+const NAV_ITEMS: { key: NavKey; label: string; href: string }[] = [
+  { key: "dashboard", label: "Dashboard", href: "#dashboard" },
+  { key: "families", label: "Families", href: "#families" },
+  { key: "stock", label: "Stock", href: "#stock" },
+];
 
 /** Reads a form field as a number; an empty field is passed on as invalid. */
 function toNumber(value: string): number {
@@ -33,6 +46,31 @@ function readFamilies(data: unknown): Family[] {
   return Array.isArray(saved.families) ? saved.families : [];
 }
 
+/** Small inline icon used by the navigation. Decorative only. */
+function NavIcon({ name }: { name: NavKey }) {
+  if (name === "families") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7 1a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2 20c0-3.3 3.1-6 7-6s7 2.7 7 6H2Zm14.5 0c0-2.1-.7-4-1.9-5.4 3.5.2 6.4 2.6 6.4 5.4h-4.5Z" />
+      </svg>
+    );
+  }
+
+  if (name === "stock") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M12 2 3 6.5v11L12 22l9-4.5v-11L12 2Zm0 2.2 6.4 3.2L12 10.6 5.6 7.4 12 4.2ZM5 9.2l6 3v7.1l-6-3V9.2Zm8 10.1v-7.1l6-3v7.1l-6 3Z" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M3 3h8v8H3V3Zm10 0h8v5h-8V3ZM3 13h8v8H3v-8Zm10-3h8v11h-8V10Z" />
+    </svg>
+  );
+}
+
 export default function Home() {
   const [desk, setDesk] = useState(() => createRationDesk());
   const [families, setFamilies] = useState<Family[]>([]);
@@ -43,8 +81,15 @@ export default function Home() {
   const [members, setMembers] = useState("");
   const [income, setIncome] = useState("");
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [stock, setStock] = useState<Record<Item, number>>(() => desk.getStock());
+  const [lowItems, setLowItems] = useState<Item[]>(() => desk.getLowStockItems());
+  const [stockItem, setStockItem] = useState<Item>(ITEMS[0]);
+  const [stockQuantity, setStockQuantity] = useState("");
+  const [today, setToday] = useState("");
+  const [activeNav, setActiveNav] = useState<NavKey>("dashboard");
 
-  // Restore this browser's families once the page is running in the browser (R11).
+  // Restore this browser's families and stock once the page runs in the browser (P1, P2).
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -55,9 +100,24 @@ export default function Home() {
       const restored = createRationDesk(saved);
       setDesk(restored);
       setFamilies(readFamilies(restored.getData()));
+      setStock(restored.getStock());
+      setLowItems(restored.getLowStockItems());
     } catch {
       // Missing, corrupt or unavailable storage: stay with the empty desk.
     }
+  }, []);
+
+  // Show the desk date only after mount so server and browser markup agree.
+  useEffect(() => {
+    setToday(
+      new Intl.DateTimeFormat("en-GB", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "Asia/Karachi",
+      }).format(new Date()),
+    );
   }, []);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -74,136 +134,436 @@ export default function Home() {
 
     setFeedback(
       result.ok
-        ? { kind: "success", status: result.status }
-        : { kind: "error", message: result.error },
+        ? { kind: "success", message: STATUS_MESSAGES[result.status], area: "family" }
+        : { kind: "error", message: result.error, area: "family" },
     );
 
     if (result.ok) {
       const data = desk.getData();
       setFamilies(readFamilies(data));
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      } catch {
-        // Storage unavailable: keep working in memory for this session.
-      }
+      saveDesk(data);
     }
   }
 
+  function handleAddStock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const quantity = toNumber(stockQuantity);
+    const result = desk.addStock(stockItem, quantity);
+
+    if (!result.ok) {
+      setFeedback({ kind: "error", message: result.error, area: "stock" });
+      return;
+    }
+
+    setFeedback({
+      kind: "success",
+      message: `Added ${quantity} to ${stockItem} stock.`,
+      area: "stock",
+    });
+    setStock(desk.getStock());
+    setLowItems(desk.getLowStockItems());
+    setStockQuantity("");
+
+    saveDesk(desk.getData());
+  }
+
+  /** Saves the complete desk; a failed save warns but never clears on-screen data (P1). */
+  function saveDesk(data: DeskData) {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      setStorageWarning(null);
+    } catch {
+      setStorageWarning(
+        "Could not save for your next visit because browser storage is unavailable or full. Your current families and stock stay on screen for this session.",
+      );
+    }
+  }
+
+  const eligibleCount = families.filter((family) => family.status === "eligible").length;
+
   return (
-    <main>
-      <h1>Ration Desk</h1>
-      <p>Register a family asking for monthly ration.</p>
+    <div className="rd-shell">
+      <a className="rd-skip-link" href="#main-content">
+        Skip to main content
+      </a>
 
-      <form onSubmit={handleSubmit} noValidate>
-        <p>
-          <label htmlFor="name">Head of family name</label>
-          <br />
-          <input
-            id="name"
-            type="text"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            autoComplete="name"
-          />
-        </p>
+      <aside className="rd-sidebar" aria-label="Main navigation">
+        <div className="rd-brand">
+          <span className="rd-brand-mark" aria-hidden="true">
+            RD
+          </span>
+          <span className="rd-brand-text">
+            <span className="rd-brand-name">Ration Desk</span>
+            <span className="rd-brand-sub">Welfare Management</span>
+          </span>
+        </div>
 
-        <p>
-          <label htmlFor="cnic">CNIC</label>
-          <br />
-          <input
-            id="cnic"
-            type="text"
-            value={cnic}
-            onChange={(event) => setCnic(event.target.value)}
-            placeholder="42101-1234567-1"
-            autoComplete="off"
-          />
-        </p>
+        <nav className="rd-nav" aria-label="Sections">
+          {NAV_ITEMS.map((item) => (
+            <a
+              key={item.key}
+              className={
+                activeNav === item.key ? "rd-nav-link rd-nav-link--active" : "rd-nav-link"
+              }
+              href={item.href}
+              aria-current={activeNav === item.key ? "true" : undefined}
+              onClick={() => setActiveNav(item.key)}
+            >
+              <span className="rd-nav-icon">
+                <NavIcon name={item.key} />
+              </span>
+              <span className="rd-nav-label">{item.label}</span>
+            </a>
+          ))}
+        </nav>
 
-        <p>
-          <label htmlFor="phone">Phone</label>
-          <br />
-          <input
-            id="phone"
-            type="tel"
-            value={phone}
-            onChange={(event) => setPhone(event.target.value)}
-            placeholder="03001234567"
-            autoComplete="tel"
-          />
-        </p>
+        <div className="rd-sidebar-footer">
+          <span className="rd-sidebar-footer-label">Desk</span>
+          <span className="rd-sidebar-footer-value">Karachi Welfare Desk</span>
+        </div>
+      </aside>
 
-        <p>
-          <label htmlFor="area">Area</label>
-          <br />
-          <select
-            id="area"
-            value={area}
-            onChange={(event) => setArea(event.target.value)}
-          >
-            <option value="">Select an area</option>
-            {AREAS.map((allowed) => (
-              <option key={allowed} value={allowed}>
-                {allowed}
-              </option>
-            ))}
-          </select>
-        </p>
+      <main className="rd-main" id="main-content" tabIndex={-1}>
+        <div className="rd-content">
+          <header className="rd-page-header">
+            <div className="rd-page-heading">
+              <h1 className="rd-page-title">Dashboard</h1>
+              <p className="rd-page-subtitle">Monthly ration distribution overview</p>
+            </div>
+            <div className="rd-header-meta">
+              {today !== "" && (
+                <span className="rd-date">
+                  <span className="rd-date-label">Today</span>
+                  <time className="rd-date-value">{today}</time>
+                </span>
+              )}
+              <span className="rd-volunteer">
+                <span className="rd-volunteer-mark" aria-hidden="true">
+                  V
+                </span>
+                <span className="rd-volunteer-text">
+                  <span className="rd-volunteer-label">Signed in as</span>
+                  <span className="rd-volunteer-name">Volunteer</span>
+                </span>
+              </span>
+            </div>
+          </header>
 
-        <p>
-          <label htmlFor="members">Family members</label>
-          <br />
-          <input
-            id="members"
-            type="number"
-            min="1"
-            max="20"
-            step="1"
-            value={members}
-            onChange={(event) => setMembers(event.target.value)}
-            placeholder="1 to 20"
-          />
-        </p>
+          {storageWarning !== null && (
+            <p className="rd-alert rd-alert--error rd-banner" role="alert">
+              {storageWarning}
+            </p>
+          )}
 
-        <p>
-          <label htmlFor="income">Monthly income (whole rupees)</label>
-          <br />
-          <input
-            id="income"
-            type="number"
-            min="0"
-            step="1"
-            value={income}
-            onChange={(event) => setIncome(event.target.value)}
-            placeholder="0 or more"
-          />
-        </p>
+          <section className="rd-section" id="dashboard" aria-labelledby="overview-title">
+            <div className="rd-section-head">
+              <h2 className="rd-section-title" id="overview-title">
+                Overview
+              </h2>
+              <p className="rd-section-desc">A quick view of families and current stock.</p>
+            </div>
 
-        <button type="submit">Register</button>
-      </form>
+            <div className="rd-overview-grid">
+              <article className="rd-stat">
+                <span className="rd-stat-accent rd-stat-accent--blue" aria-hidden="true" />
+                <span className="rd-stat-label">Registered families</span>
+                <span className="rd-stat-value">{families.length}</span>
+                <span className="rd-stat-caption">Families on this desk</span>
+              </article>
 
-      {feedback !== null && (
-        <p role="status" aria-live="polite">
-          {feedback.kind === "success"
-            ? STATUS_MESSAGES[feedback.status]
-            : feedback.message}
-        </p>
-      )}
+              <article className="rd-stat">
+                <span className="rd-stat-accent rd-stat-accent--green" aria-hidden="true" />
+                <span className="rd-stat-label">Eligible families</span>
+                <span className="rd-stat-value">{eligibleCount}</span>
+                <span className="rd-stat-caption">Approved for monthly ration</span>
+              </article>
 
-      <section>
-        <h2>Registered families</h2>
-        {families.length === 0 ? (
-          <p>No families registered yet.</p>
-        ) : (
-          <ul>
-            {families.map((family) => (
-              <li key={family.cnic}>
-                <FamilySummary family={family} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </main>
+              <article className="rd-stat">
+                <span className="rd-stat-accent rd-stat-accent--navy" aria-hidden="true" />
+                <span className="rd-stat-label">Tracked stock items</span>
+                <span className="rd-stat-value">{ITEMS.length}</span>
+                <span className="rd-stat-caption">Items kept at the desk</span>
+              </article>
+
+              <article
+                className={
+                  lowItems.length > 0 ? "rd-stat rd-stat--attention" : "rd-stat"
+                }
+              >
+                <span className="rd-stat-accent rd-stat-accent--amber" aria-hidden="true" />
+                <span className="rd-stat-label">Low stock alerts</span>
+                <span className="rd-stat-value">{lowItems.length}</span>
+                <span className="rd-stat-caption">
+                  {lowItems.length > 0
+                    ? "Items at or below threshold"
+                    : "All items above threshold"}
+                </span>
+              </article>
+            </div>
+          </section>
+
+          <section className="rd-section" id="families" aria-labelledby="families-title">
+            <div className="rd-section-head">
+              <h2 className="rd-section-title" id="families-title">
+                Families
+              </h2>
+              <p className="rd-section-desc">Register a family and review existing records.</p>
+            </div>
+
+            <div className="rd-families-grid">
+              <div className="rd-panel">
+                <div className="rd-panel-head">
+                  <h3 className="rd-panel-title">Register a family</h3>
+                  <p className="rd-panel-desc">
+                    Add a new household with the head of family details.
+                  </p>
+                </div>
+
+                <form className="rd-form" onSubmit={handleSubmit} noValidate>
+                  <div className="rd-form-grid">
+                    <div className="rd-field rd-field--full">
+                      <label className="rd-label" htmlFor="name">
+                        Head of family name
+                      </label>
+                      <input
+                        className="rd-input"
+                        id="name"
+                        type="text"
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        autoComplete="name"
+                      />
+                    </div>
+
+                    <div className="rd-field">
+                      <label className="rd-label" htmlFor="cnic">
+                        CNIC
+                      </label>
+                      <input
+                        className="rd-input"
+                        id="cnic"
+                        type="text"
+                        value={cnic}
+                        onChange={(event) => setCnic(event.target.value)}
+                        placeholder="42101-1234567-1"
+                        autoComplete="off"
+                      />
+                      <span className="rd-hint">Format: 42101-1234567-1</span>
+                    </div>
+
+                    <div className="rd-field">
+                      <label className="rd-label" htmlFor="phone">
+                        Phone
+                      </label>
+                      <input
+                        className="rd-input"
+                        id="phone"
+                        type="tel"
+                        value={phone}
+                        onChange={(event) => setPhone(event.target.value)}
+                        placeholder="03001234567"
+                        autoComplete="tel"
+                      />
+                      <span className="rd-hint">11 digits starting with 03</span>
+                    </div>
+
+                    <div className="rd-field">
+                      <label className="rd-label" htmlFor="area">
+                        Area
+                      </label>
+                      <select
+                        className="rd-select"
+                        id="area"
+                        value={area}
+                        onChange={(event) => setArea(event.target.value)}
+                      >
+                        <option value="">Select an area</option>
+                        {AREAS.map((allowed) => (
+                          <option key={allowed} value={allowed}>
+                            {allowed}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="rd-field">
+                      <label className="rd-label" htmlFor="members">
+                        Family members
+                      </label>
+                      <input
+                        className="rd-input"
+                        id="members"
+                        type="number"
+                        min="1"
+                        max="20"
+                        step="1"
+                        value={members}
+                        onChange={(event) => setMembers(event.target.value)}
+                        placeholder="1 to 20"
+                      />
+                      <span className="rd-hint">Whole number from 1 to 20</span>
+                    </div>
+
+                    <div className="rd-field rd-field--full">
+                      <label className="rd-label" htmlFor="income">
+                        Monthly income (whole rupees)
+                      </label>
+                      <input
+                        className="rd-input"
+                        id="income"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={income}
+                        onChange={(event) => setIncome(event.target.value)}
+                        placeholder="0 or more"
+                      />
+                      <span className="rd-hint">Total income for the whole family</span>
+                    </div>
+                  </div>
+
+                  <div className="rd-form-actions">
+                    <button className="rd-button rd-button--primary" type="submit">
+                      Register family
+                    </button>
+                  </div>
+                </form>
+
+                {feedback !== null && feedback.area === "family" && (
+                  <p
+                    className={
+                      feedback.kind === "success"
+                        ? "rd-alert rd-alert--success"
+                        : "rd-alert rd-alert--error"
+                    }
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {feedback.message}
+                  </p>
+                )}
+              </div>
+
+              <div className="rd-panel rd-panel--wide">
+                <div className="rd-panel-head">
+                  <h3 className="rd-panel-title">Registered families</h3>
+                  <p className="rd-panel-desc">
+                    {families.length}{" "}
+                    {families.length === 1 ? "family is" : "families are"} recorded at this desk.
+                  </p>
+                </div>
+
+                {families.length === 0 ? (
+                  <p className="rd-empty">
+                    No families registered yet. Use the form to add the first family.
+                  </p>
+                ) : (
+                  <div className="rd-table-wrap">
+                    <table className="rd-table">
+                      <caption className="rd-visually-hidden">Registered families</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Family</th>
+                          <th scope="col">CNIC</th>
+                          <th scope="col">Area</th>
+                          <th scope="col">Members</th>
+                          <th scope="col">Monthly income (Rs)</th>
+                          <th scope="col">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {families.map((family) => (
+                          <FamilySummary key={family.cnic} family={family} />
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <section className="rd-section" id="stock" aria-labelledby="stock-title">
+            <div className="rd-section-head">
+              <h2 className="rd-section-title" id="stock-title">
+                Stock
+              </h2>
+              <p className="rd-section-desc">
+                Add incoming stock and monitor inventory levels.
+              </p>
+            </div>
+
+            <div className="rd-panel rd-panel--wide">
+              <div className="rd-panel-head">
+                <h3 className="rd-panel-title">Add stock</h3>
+                <p className="rd-panel-desc">Record a new delivery for any ration item.</p>
+              </div>
+
+              <form className="rd-form rd-stock-form" onSubmit={handleAddStock} noValidate>
+                <div className="rd-stock-form-grid">
+                  <div className="rd-field">
+                    <label className="rd-label" htmlFor="stock-item">
+                      Item
+                    </label>
+                    <select
+                      className="rd-select"
+                      id="stock-item"
+                      value={stockItem}
+                      onChange={(event) => setStockItem(event.target.value as Item)}
+                    >
+                      {ITEMS.map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="rd-field">
+                    <label className="rd-label" htmlFor="stock-quantity">
+                      Quantity (whole number)
+                    </label>
+                    <input
+                      className="rd-input"
+                      id="stock-quantity"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={stockQuantity}
+                      onChange={(event) => setStockQuantity(event.target.value)}
+                      placeholder="1 or more"
+                    />
+                    <span className="rd-hint">Added to the current quantity</span>
+                  </div>
+
+                  <div className="rd-form-actions rd-stock-form-actions">
+                    <button className="rd-button rd-button--primary" type="submit">
+                      Add stock
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {feedback !== null && feedback.area === "stock" && (
+                <p
+                  className={
+                    feedback.kind === "success"
+                      ? "rd-alert rd-alert--success"
+                      : "rd-alert rd-alert--error"
+                  }
+                  role="status"
+                  aria-live="polite"
+                >
+                  {feedback.message}
+                </p>
+              )}
+
+              <StockSummary stock={stock} lowItems={lowItems} />
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
   );
 }

@@ -40,7 +40,34 @@ export type MonthlyReport = {
 };
 
 /** All saved data. The page saves this (for example in localStorage) and gives it back next time. */
-export type DeskData = unknown;
+export type DeskData = {
+  families: Family[];
+  stock: Record<Item, number>;
+};
+
+/** A ration package: the family sizes it covers and its quantity of every item (R13). */
+type PackageReference = {
+  minMembers: number;
+  maxMembers: number;
+  quantities: Record<Item, number>;
+};
+
+/**
+ * The fixed ration packages by family size (R13).
+ * Small covers 1 to 4 members and Large covers 5 to 20; Feature 3 uses these when it distributes.
+ */
+export const PACKAGE_REFERENCE: Record<"small" | "large", PackageReference> = {
+  small: {
+    minMembers: 1,
+    maxMembers: 4,
+    quantities: { flour: 10, rice: 5, sugar: 2, oil: 2, daal: 2 },
+  },
+  large: {
+    minMembers: 5,
+    maxMembers: 20,
+    quantities: { flour: 20, rice: 10, sugar: 4, oil: 4, daal: 4 },
+  },
+};
 
 export type RationDesk = {
   registerFamily(input: FamilyInput): Result<{ status: Status }>;
@@ -92,6 +119,33 @@ function matchArea(area: string): Area | null {
   return AREAS.find((allowed) => allowed.toLowerCase() === normalized) ?? null;
 }
 
+/** Matches a stock item against the five items without case; returns its canonical name or null (R12). */
+function matchItem(item: string): Item | null {
+  if (typeof item !== "string") {
+    return null;
+  }
+  const normalized = item.toLowerCase();
+  return ITEMS.find((known) => known === normalized) ?? null;
+}
+
+/** Checks an addition: a positive safe integer whose sum with the current stock stays safe (R12, R15). */
+function isValidStockQuantity(quantity: number, currentStock: number): boolean {
+  return (
+    Number.isSafeInteger(quantity) &&
+    quantity > 0 &&
+    quantity <= Number.MAX_SAFE_INTEGER - currentStock
+  );
+}
+
+/** An item is low only when its stock is strictly below this threshold (R14). */
+const LOW_STOCK_THRESHOLDS: Record<Item, number> = {
+  flour: 20,
+  rice: 10,
+  sugar: 4,
+  oil: 4,
+  daal: 4,
+};
+
 /** Checks family members: a whole number from 1 to 20 inclusive (R5). */
 function isValidMembers(members: number): boolean {
   return Number.isInteger(members) && members >= 1 && members <= 20;
@@ -115,7 +169,7 @@ function calculateStatus(income: number, members: number): Status {
 }
 
 /** Reads families from saved data; returns an empty list when nothing usable was saved. */
-function restoreFamilies(saved: DeskData): Family[] {
+function restoreFamilies(saved: unknown): Family[] {
   if (saved === null || typeof saved !== "object" || !("families" in saved)) {
     return [];
   }
@@ -125,12 +179,42 @@ function restoreFamilies(saved: DeskData): Family[] {
     : [];
 }
 
+/** A new desk starts with every stock item at 0, in the fixed item order (R11). */
+function emptyStock(): Record<Item, number> {
+  const stock = {} as Record<Item, number>;
+  for (const item of ITEMS) {
+    stock[item] = 0;
+  }
+  return stock;
+}
+
+/** Reads stock from saved data; invalid, negative or missing items start at 0 (P1, R15). */
+function restoreStock(saved: unknown): Record<Item, number> {
+  const stock = emptyStock();
+  if (saved === null || typeof saved !== "object" || !("stock" in saved)) {
+    return stock;
+  }
+  const data = saved as { stock?: unknown };
+  if (data.stock === null || typeof data.stock !== "object") {
+    return stock;
+  }
+  const savedStock = data.stock as Partial<Record<Item, number>>;
+  for (const item of ITEMS) {
+    const value = savedStock[item];
+    const usable =
+      typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+    stock[item] = usable ? value : 0;
+  }
+  return stock;
+}
+
 /**
  * Makes a desk. With saved data (from getData), it continues from that data.
  * Each desk keeps its own data: two desks never share families, stock or slips.
  */
-export function createRationDesk(saved?: DeskData): RationDesk {
+export function createRationDesk(saved?: unknown): RationDesk {
   const families = restoreFamilies(saved);
+  const stock = restoreStock(saved);
 
   /** Checks whether a CNIC is already registered (R7). */
   function hasCnic(cnic: string): boolean {
@@ -178,16 +262,26 @@ export function createRationDesk(saved?: DeskData): RationDesk {
       return families.find((family) => family.cnic === cnic);
     },
 
-    addStock(_item: string, _quantity: number): Result {
-      throw new Error("Not built yet");
+    addStock(item: string, quantity: number): Result {
+      const matched = matchItem(item);
+      if (matched === null) {
+        return fail("Please choose one of the stock items: flour, rice, sugar, oil or daal.");
+      }
+
+      if (!isValidStockQuantity(quantity, stock[matched])) {
+        return fail("Please enter the quantity as a whole number above 0.");
+      }
+
+      stock[matched] += quantity;
+      return { ok: true };
     },
 
     getStock(): Record<Item, number> {
-      throw new Error("Not built yet");
+      return { ...stock };
     },
 
     getLowStockItems(): Item[] {
-      throw new Error("Not built yet");
+      return ITEMS.filter((item) => stock[item] < LOW_STOCK_THRESHOLDS[item]);
     },
 
     distribute(_cnic: string, _date: string): Result<{ slip: string; package: Record<Item, number> }> {
@@ -199,10 +293,10 @@ export function createRationDesk(saved?: DeskData): RationDesk {
     },
 
     getData(): DeskData {
-      const data: FamiliesData = {
+      return {
         families: families.map((family) => ({ ...family })),
+        stock: { ...stock },
       };
-      return data;
     },
   };
 }
