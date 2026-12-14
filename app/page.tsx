@@ -5,6 +5,8 @@ import type { FormEvent } from "react";
 import { FamilySummary } from "@/app/family-summary";
 import { SlipSummary } from "@/app/slip-summary";
 import { StockSummary } from "@/app/stock-summary";
+import { buildReportCsv } from "@/app/report-csv";
+import { ReportFamilyLists, getServedFamiliesForMonth } from "@/app/report-family-lists";
 import { AREAS, createRationDesk, ITEMS, maskCnic } from "@/lib/ration-desk";
 import type { DeskData, Distribution, Family, Item, Status } from "@/lib/ration-desk";
 
@@ -25,14 +27,23 @@ type Feedback = {
   area: FeedbackArea;
 };
 
-type NavKey = "dashboard" | "families" | "distribution" | "stock";
+type NavKey = "dashboard" | "families" | "distribution" | "stock" | "report";
 
 const NAV_ITEMS: { key: NavKey; label: string; href: string }[] = [
   { key: "dashboard", label: "Dashboard", href: "#dashboard" },
   { key: "families", label: "Families", href: "#families" },
   { key: "distribution", label: "Distribution", href: "#distribution" },
   { key: "stock", label: "Stock", href: "#stock" },
+  { key: "report", label: "Report", href: "#report" },
 ];
+
+const ITEM_UNITS: Record<Item, string> = {
+  flour: "kg",
+  rice: "kg",
+  sugar: "kg",
+  oil: "litres",
+  daal: "kg",
+};
 
 /** Reads a form field as a number; an empty field is passed on as invalid. */
 function toNumber(value: string): number {
@@ -74,6 +85,14 @@ function NavIcon({ name }: { name: NavKey }) {
     );
   }
 
+  if (name === "report") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M4 4h10l4 4v12H4V4Zm9 1.5V9h3.5L13 5.5ZM7 12h10v2H7v-2Zm0 4h10v2H7v-2Zm0-8h4v2H7V8Z" />
+      </svg>
+    );
+  }
+
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path d="M3 3h8v8H3V3Zm10 0h8v5h-8V3ZM3 13h8v8H3v-8Zm10-3h8v11h-8V10Z" />
@@ -101,6 +120,7 @@ export default function Home() {
   const [distributionCnic, setDistributionCnic] = useState("");
   const [distributionDate, setDistributionDate] = useState("");
   const [latestDistribution, setLatestDistribution] = useState<Distribution | null>(null);
+  const [reportMonth, setReportMonth] = useState("");
 
   // Restore this browser's families and stock once the page runs in the browser (P1, P2).
   useEffect(() => {
@@ -134,14 +154,14 @@ export default function Home() {
         timeZone: "Asia/Karachi",
       }).format(now),
     );
-    setDistributionDate(
-      new Intl.DateTimeFormat("en-CA", {
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        timeZone: "Asia/Karachi",
-      }).format(now),
-    );
+    const karachiDate = new Intl.DateTimeFormat("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      timeZone: "Asia/Karachi",
+    }).format(now);
+    setDistributionDate(karachiDate);
+    setReportMonth(karachiDate.slice(0, 7));
   }, []);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -220,6 +240,29 @@ export default function Home() {
         "Could not save for your next visit because browser storage is unavailable or full. Your current families and stock stay on screen for this session.",
       );
     }
+  }
+
+  const report = desk.getMonthlyReport(reportMonth);
+  const unservedFamilies = report.notServed.map((reportCnic) => {
+    const family = families.find((f) => f.cnic === reportCnic) ?? desk.getFamily(reportCnic);
+    return { cnic: reportCnic, name: family?.name ?? "Unknown" };
+  });
+  const servedFamilies = getServedFamiliesForMonth(desk.getData().distributions, families, reportMonth);
+
+  function handleDownloadReport() {
+    if (!report || reportMonth === "") {
+      return;
+    }
+    const csv = buildReportCsv(report, reportMonth, desk.getData().families);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ration-report-${reportMonth}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
   const eligibleCount = families.filter((family) => family.status === "eligible").length;
@@ -700,6 +743,110 @@ export default function Home() {
               )}
 
               <StockSummary stock={stock} lowItems={lowItems} />
+            </div>
+          </section>
+
+          <section className="rd-section" id="report" aria-labelledby="report-title">
+            <div className="rd-section-head">
+              <h2 className="rd-section-title" id="report-title">
+                Monthly report
+              </h2>
+              <p className="rd-section-desc">Review a selected month and download the same report as CSV.</p>
+            </div>
+
+            <div className="rd-panel rd-panel--wide">
+              <div className="rd-panel-head rd-report-head">
+                <div>
+                  <h3 className="rd-panel-title">Report for {reportMonth || "selected month"}</h3>
+                  <p className="rd-panel-desc">Families served, area counts, stock used, and eligible families not served.</p>
+                </div>
+                <div className="rd-report-controls">
+                  <div className="rd-field rd-report-month-field">
+                    <label className="rd-label" htmlFor="report-month">Month</label>
+                    <input
+                      className="rd-input"
+                      id="report-month"
+                      type="month"
+                      value={reportMonth}
+                      onChange={(event) => setReportMonth(event.target.value)}
+                    />
+                  </div>
+                  <button className="rd-button rd-button--primary" type="button" onClick={handleDownloadReport} disabled={!report}>
+                    Download CSV
+                  </button>
+                </div>
+              </div>
+
+              {report && (
+                <>
+                  <div className="rd-overview-grid rd-report-stats">
+                    <article className="rd-stat">
+                      <span className="rd-stat-accent rd-stat-accent--blue" aria-hidden="true" />
+                      <span className="rd-stat-label">Families served</span>
+                      <span className="rd-stat-value">{report.familiesServed}</span>
+                      <span className="rd-stat-caption">Unique families in {reportMonth}</span>
+                    </article>
+                    <article className="rd-stat">
+                      <span className="rd-stat-accent rd-stat-accent--amber" aria-hidden="true" />
+                      <span className="rd-stat-label">Eligible not served</span>
+                      <span className="rd-stat-value">{report.notServed.length}</span>
+                      <span className="rd-stat-caption">Eligible families still waiting</span>
+                    </article>
+                  </div>
+
+                  <div className="rd-report-grid">
+                    <div className="rd-report-block">
+                      <h4 className="rd-panel-title">Area counts</h4>
+                      <div className="rd-table-wrap">
+                        <table className="rd-table">
+                          <caption className="rd-visually-hidden">Families served by area</caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">Area</th>
+                              <th scope="col">Families served</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {AREAS.map((reportArea) => (
+                              <tr key={reportArea}>
+                                <td>{reportArea}</td>
+                                <td>{report.byArea[reportArea]}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    <div className="rd-report-block">
+                      <h4 className="rd-panel-title">Stock used</h4>
+                      <div className="rd-table-wrap">
+                        <table className="rd-table">
+                          <caption className="rd-visually-hidden">Stock used in selected month</caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">Item</th>
+                              <th scope="col">Quantity used</th>
+                              <th scope="col">Unit</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {ITEMS.map((item) => (
+                              <tr key={item}>
+                                <td>{item}</td>
+                                <td>{report.stockUsed[item]}</td>
+                                <td>{ITEM_UNITS[item]}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+
+                  <ReportFamilyLists servedFamilies={servedFamilies} unservedFamilies={unservedFamilies} />
+                </>
+              )}
             </div>
           </section>
         </div>
