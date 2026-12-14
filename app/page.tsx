@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { FamilySummary } from "@/app/family-summary";
+import { SlipSummary } from "@/app/slip-summary";
 import { StockSummary } from "@/app/stock-summary";
-import { AREAS, createRationDesk, ITEMS } from "@/lib/ration-desk";
-import type { DeskData, Family, Item, Status } from "@/lib/ration-desk";
+import { AREAS, createRationDesk, ITEMS, maskCnic } from "@/lib/ration-desk";
+import type { DeskData, Distribution, Family, Item, Status } from "@/lib/ration-desk";
 
 /** Stable key for this browser's saved Ration Desk data (R11). */
 const STORAGE_KEY = "ration-desk-data";
@@ -16,7 +17,7 @@ const STATUS_MESSAGES: Record<Status, string> = {
   not_eligible: "Family registered. Status: not eligible.",
 };
 
-type FeedbackArea = "family" | "stock";
+type FeedbackArea = "family" | "stock" | "distribution";
 
 type Feedback = {
   kind: "success" | "error";
@@ -24,11 +25,12 @@ type Feedback = {
   area: FeedbackArea;
 };
 
-type NavKey = "dashboard" | "families" | "stock";
+type NavKey = "dashboard" | "families" | "distribution" | "stock";
 
 const NAV_ITEMS: { key: NavKey; label: string; href: string }[] = [
   { key: "dashboard", label: "Dashboard", href: "#dashboard" },
   { key: "families", label: "Families", href: "#families" },
+  { key: "distribution", label: "Distribution", href: "#distribution" },
   { key: "stock", label: "Stock", href: "#stock" },
 ];
 
@@ -52,6 +54,14 @@ function NavIcon({ name }: { name: NavKey }) {
     return (
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7 1a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2 20c0-3.3 3.1-6 7-6s7 2.7 7 6H2Zm14.5 0c0-2.1-.7-4-1.9-5.4 3.5.2 6.4 2.6 6.4 5.4h-4.5Z" />
+      </svg>
+    );
+  }
+
+  if (name === "distribution") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M3 7h18v2H3V7Zm0 4h18v2H3v-2Zm0 4h12v2H3v-2Z" />
       </svg>
     );
   }
@@ -88,6 +98,9 @@ export default function Home() {
   const [stockQuantity, setStockQuantity] = useState("");
   const [today, setToday] = useState("");
   const [activeNav, setActiveNav] = useState<NavKey>("dashboard");
+  const [distributionCnic, setDistributionCnic] = useState("");
+  const [distributionDate, setDistributionDate] = useState("");
+  const [latestDistribution, setLatestDistribution] = useState<Distribution | null>(null);
 
   // Restore this browser's families and stock once the page runs in the browser (P1, P2).
   useEffect(() => {
@@ -99,16 +112,19 @@ export default function Home() {
       const saved: unknown = JSON.parse(raw);
       const restored = createRationDesk(saved);
       setDesk(restored);
-      setFamilies(readFamilies(restored.getData()));
+      const data = restored.getData();
+      setFamilies(readFamilies(data));
       setStock(restored.getStock());
       setLowItems(restored.getLowStockItems());
+      setLatestDistribution(data.distributions.length > 0 ? data.distributions[data.distributions.length - 1] : null);
     } catch {
       // Missing, corrupt or unavailable storage: stay with the empty desk.
     }
   }, []);
 
-  // Show the desk date only after mount so server and browser markup agree.
+  // Show the desk date only after mount so server and browser markup agree; also set default distribution date (Asia/Karachi).
   useEffect(() => {
+    const now = new Date();
     setToday(
       new Intl.DateTimeFormat("en-GB", {
         weekday: "long",
@@ -116,7 +132,15 @@ export default function Home() {
         month: "long",
         year: "numeric",
         timeZone: "Asia/Karachi",
-      }).format(new Date()),
+      }).format(now),
+    );
+    setDistributionDate(
+      new Intl.DateTimeFormat("en-CA", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        timeZone: "Asia/Karachi",
+      }).format(now),
     );
   }, []);
 
@@ -166,6 +190,24 @@ export default function Home() {
     setStockQuantity("");
 
     saveDesk(desk.getData());
+  }
+
+  function handleDistribute(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const result = desk.distribute(distributionCnic, distributionDate);
+
+    if (!result.ok) {
+      setFeedback({ kind: "error", message: result.error, area: "distribution" });
+      return;
+    }
+
+    const data = desk.getData();
+    setStock(desk.getStock());
+    setLowItems(desk.getLowStockItems());
+    setLatestDistribution(data.distributions.length > 0 ? data.distributions[data.distributions.length - 1] : null);
+    setFeedback({ kind: "success", message: `Ration distributed. Slip ${result.slip}.`, area: "distribution" });
+    saveDesk(data);
   }
 
   /** Saves the complete desk; a failed save warns but never clears on-screen data (P1). */
@@ -479,6 +521,104 @@ export default function Home() {
                       </tbody>
                     </table>
                   </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <section className="rd-section" id="distribution" aria-labelledby="distribution-title">
+            <div className="rd-section-head">
+              <h2 className="rd-section-title" id="distribution-title">
+                Distribution
+              </h2>
+              <p className="rd-section-desc">Give ration to a registered family and view the latest slip.</p>
+            </div>
+
+            <div className="rd-distribution-grid">
+              <div className="rd-panel">
+                <div className="rd-panel-head">
+                  <h3 className="rd-panel-title">Distribute ration</h3>
+                  <p className="rd-panel-desc">Select a family by CNIC and the distribution date.</p>
+                </div>
+
+                <form className="rd-form" onSubmit={handleDistribute} noValidate>
+                  <div className="rd-form-grid">
+                    <div className="rd-field rd-field--full">
+                      <label className="rd-label" htmlFor="distribution-cnic">
+                        CNIC
+                      </label>
+                      <input
+                        className="rd-input"
+                        id="distribution-cnic"
+                        type="text"
+                        value={distributionCnic}
+                        onChange={(event) => setDistributionCnic(event.target.value)}
+                        placeholder="42101-1234567-1"
+                        autoComplete="off"
+                      />
+                    </div>
+
+                    <div className="rd-field rd-field--full">
+                      <label className="rd-label" htmlFor="distribution-date">
+                        Date
+                      </label>
+                      <input
+                        className="rd-input"
+                        id="distribution-date"
+                        type="date"
+                        value={distributionDate}
+                        onChange={(event) => setDistributionDate(event.target.value)}
+                      />
+                      <span className="rd-hint">Defaults to today (Asia/Karachi)</span>
+                    </div>
+                  </div>
+
+                  <div className="rd-form-actions">
+                    <button className="rd-button rd-button--primary" type="submit">
+                      Give ration
+                    </button>
+                  </div>
+                </form>
+
+                {feedback !== null && feedback.area === "distribution" && (
+                  <p
+                    className={
+                      feedback.kind === "success"
+                        ? "rd-alert rd-alert--success"
+                        : "rd-alert rd-alert--error"
+                    }
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {feedback.message}
+                  </p>
+                )}
+              </div>
+
+              <div className="rd-panel rd-panel--wide">
+                <div className="rd-panel-head">
+                  <h3 className="rd-panel-title">Latest slip</h3>
+                  <p className="rd-panel-desc">The most recent successful distribution on this desk.</p>
+                </div>
+
+                {latestDistribution !== null ? (
+                  (() => {
+                    const family = desk.getFamily(latestDistribution.cnic);
+                    if (!family) return <p className="rd-empty">No slip details available.</p>;
+                    return (
+                      <SlipSummary
+                        slip={latestDistribution.slip}
+                        familyName={family.name}
+                        maskedCnic={maskCnic(family.cnic)}
+                        area={family.area}
+                        date={latestDistribution.date}
+                        packageSize={latestDistribution.packageSize}
+                        package={latestDistribution.package}
+                      />
+                    );
+                  })()
+                ) : (
+                  <p className="rd-empty">No ration distributed yet. Complete a distribution to see the slip here.</p>
                 )}
               </div>
             </div>
