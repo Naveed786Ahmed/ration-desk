@@ -441,8 +441,56 @@ export function createRationDesk(saved?: unknown): RationDesk {
       return { ok: true, slip, package: { ...pkg.quantities } };
     },
 
-    getMonthlyReport(_month: string): MonthlyReport {
-      throw new Error("Not built yet");
+    getMonthlyReport(month: string): MonthlyReport {
+      const byArea = {} as Record<Area, number>;
+      for (const area of AREAS) {
+        byArea[area] = 0;
+      }
+      const stockUsed = {} as Record<Item, number>;
+      for (const item of ITEMS) {
+        stockUsed[item] = 0;
+      }
+
+      const isValidMonth = typeof month === "string" && /^\d{4}-\d{2}$/.test(month);
+      if (!isValidMonth) {
+        const notServed = families
+          .filter((family) => family.status === "eligible")
+          .map((family) => family.cnic);
+        return { familiesServed: 0, byArea, stockUsed, notServed };
+      }
+
+      const monthDistributions = distributions.filter((d) => monthOf(d.date) === month);
+      const servedCnicSet = new Set<string>();
+      for (const d of monthDistributions) {
+        servedCnicSet.add(d.cnic);
+        for (const item of ITEMS) {
+          stockUsed[item] += d.package[item];
+        }
+      }
+
+      const countedAreas = new Set<string>();
+      for (const cnic of servedCnicSet) {
+        if (countedAreas.has(cnic)) continue;
+        const family = families.find((f) => f.cnic === cnic);
+        if (family) {
+          const area = AREAS.find((a) => a === family.area);
+          if (area) {
+            byArea[area] += 1;
+          }
+        }
+        countedAreas.add(cnic);
+      }
+
+      const notServed = families
+        .filter((family) => family.status === "eligible" && !servedCnicSet.has(family.cnic))
+        .map((family) => family.cnic);
+
+      return {
+        familiesServed: servedCnicSet.size,
+        byArea,
+        stockUsed,
+        notServed,
+      };
     },
 
     getData(): DeskData {
